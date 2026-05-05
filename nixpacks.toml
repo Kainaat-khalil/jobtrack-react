@@ -1,0 +1,16 @@
+# Railway / Nixpacks build config
+# This file gives Railway extra hints. The buildCommand in railway.json takes precedence.
+[phases.setup]
+nixPkgs = ["nodejs_20", "openssl"]
+
+[phases.install]
+cmds = ["npm install", "npm --prefix server install", "npm --prefix client install"]
+
+[phases.build]
+cmds = [
+  "npm --prefix client run build",
+  "npx --prefix server prisma generate"
+]
+
+[start]
+cmd = "npx --prefix server prisma migrate deploy && npm --prefix server run start"

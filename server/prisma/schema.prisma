@@ -1,0 +1,250 @@
+// Prisma schema — port of Laravel migrations from JobApplicationTracker
+// Naming convention: PascalCase models, snake_case columns via @map for parity with the original DB.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  user
+  admin
+}
+
+enum JobStatus {
+  pending
+  valid
+  invalid
+  needs_revision
+}
+
+enum ApplicationStatus {
+  generated
+  applied
+  interview
+  offered
+  rejected
+  withdrawn
+}
+
+enum ResumeGenerationStatus {
+  queued
+  running
+  done
+  failed
+}
+
+enum SuggestionCategory {
+  formatting
+  content
+  keywords
+  tone
+  structure
+  other
+}
+
+model User {
+  id                Int       @id @default(autoincrement())
+  name              String
+  email             String    @unique
+  emailVerifiedAt   DateTime? @map("email_verified_at")
+  password          String
+  rememberToken     String?   @map("remember_token")
+  role              Role      @default(user)
+  createdAt         DateTime  @default(now()) @map("created_at")
+  updatedAt         DateTime  @updatedAt @map("updated_at")
+
+  jobApplications     JobApplication[]
+  cvs                 CV[]
+  profile             UserProfile?
+  resumeGenerations   ResumeGeneration[]
+  cvSuggestions       CvSuggestion[]
+  adminComments       AdminComment[]      @relation("AdminCommentsByAdmin")
+  adminNotifications  AdminNotification[]
+
+  @@map("users")
+}
+
+model PasswordResetToken {
+  email     String   @id
+  token     String
+  createdAt DateTime? @map("created_at")
+
+  @@map("password_reset_tokens")
+}
+
+model CV {
+  id                Int      @id @default(autoincrement())
+  userId            Int?     @map("user_id")
+  name              String?
+  filePath          String?  @map("file_path")
+  extractedText     String?  @map("extracted_text") @db.Text
+  cvFullText        String?  @map("cv_full_text") @db.Text
+  extractedKeywords Json?    @map("extracted_keywords")
+  templateImage     String?  @map("template_image")
+  isDefault         Boolean  @default(false) @map("is_default")
+  createdAt         DateTime @default(now()) @map("created_at")
+  updatedAt         DateTime @updatedAt @map("updated_at")
+
+  user             User?            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  jobApplications  JobApplication[]
+
+  @@map("cvs")
+}
+
+model JobApplication {
+  id              Int        @id @default(autoincrement())
+  userId          Int        @map("user_id")
+  cvId            Int?       @map("cv_id")
+  jobTitle        String     @map("job_title")
+  companyName     String     @map("company_name")
+  jobUrl          String     @map("job_url") @db.Text
+  jobDescription  String?    @map("job_description") @db.Text
+  platform        String
+  appliedDate     DateTime   @map("applied_date") @db.Date
+  appliedTime     DateTime   @map("applied_time") @db.Time
+  status          JobStatus  @default(pending)
+  cvMatchScore    Int?       @map("cv_match_score")
+  analysisReport  Json?      @map("analysis_report")
+  notes           String?    @db.Text
+  createdAt       DateTime   @default(now()) @map("created_at")
+  updatedAt       DateTime   @updatedAt @map("updated_at")
+
+  user           User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  cv             CV?            @relation(fields: [cvId], references: [id])
+  adminComments  AdminComment[]
+
+  @@map("job_applications")
+}
+
+model AdminComment {
+  id               Int      @id @default(autoincrement())
+  jobApplicationId Int      @map("job_application_id")
+  adminId          Int      @map("admin_id")
+  comment          String   @db.Text
+  createdAt        DateTime @default(now()) @map("created_at")
+  updatedAt        DateTime @updatedAt @map("updated_at")
+
+  jobApplication JobApplication @relation(fields: [jobApplicationId], references: [id], onDelete: Cascade)
+  admin          User           @relation("AdminCommentsByAdmin", fields: [adminId], references: [id])
+
+  @@map("admin_comments")
+}
+
+model UserProfile {
+  id          Int      @id @default(autoincrement())
+  userId      Int      @unique @map("user_id")
+  fullName    String?  @map("full_name")
+  headline    String?
+  summary     String?  @db.Text
+  skills      Json?
+  experience  Json?
+  education   Json?
+  links       Json?
+  phone       String?
+  location    String?
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("user_profiles")
+}
+
+model ResumeTemplate {
+  id              Int      @id @default(autoincrement())
+  layoutKey       String   @unique @map("layout_key")
+  name            String
+  description     String?  @db.Text
+  previewImage    String?  @map("preview_image")
+  cvTemplateId    Int?     @map("cv_template_id")
+  active          Boolean  @default(true)
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  generations ResumeGeneration[]
+
+  @@map("resume_templates")
+}
+
+model ResumeGeneration {
+  id                  Int                       @id @default(autoincrement())
+  userId              Int                       @map("user_id")
+  resumeTemplateId    Int?                      @map("resume_template_id")
+  cvTemplateId        Int?                      @map("cv_template_id")
+  jobTitle            String?                   @map("job_title")
+  companyName         String?                   @map("company_name")
+  jobDescription      String?                   @map("job_description") @db.Text
+  jobUrl              String?                   @map("job_url") @db.Text
+  generatedJson       Json?                     @map("generated_json")
+  pdfPath             String?                   @map("pdf_path")
+  docxPath            String?                   @map("docx_path")
+  atsMatchScore       Int?                      @map("ats_match_score")
+  status              ResumeGenerationStatus    @default(queued)
+  applicationStatus   ApplicationStatus         @default(generated) @map("application_status")
+  errorMessage        String?                   @map("error_message") @db.Text
+  createdAt           DateTime                  @default(now()) @map("created_at")
+  updatedAt           DateTime                  @updatedAt @map("updated_at")
+
+  user     User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  template ResumeTemplate? @relation(fields: [resumeTemplateId], references: [id])
+
+  @@map("resume_generations")
+}
+
+model AiCvRule {
+  id          Int      @id @default(autoincrement())
+  title       String
+  description String?  @db.Text
+  ruleText    String   @map("rule_text") @db.Text
+  category    String?
+  active      Boolean  @default(true)
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  @@map("ai_cv_rules")
+}
+
+model CvSuggestion {
+  id          Int                @id @default(autoincrement())
+  userId      Int                @map("user_id")
+  title       String
+  description String             @db.Text
+  category    SuggestionCategory @default(other)
+  status      String             @default("open")
+  adminReply  String?            @map("admin_reply") @db.Text
+  createdAt   DateTime           @default(now()) @map("created_at")
+  updatedAt   DateTime           @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("cv_suggestions")
+}
+
+model AdminNotification {
+  id        Int      @id @default(autoincrement())
+  adminId   Int      @map("admin_id")
+  type      String
+  title     String
+  message   String   @db.Text
+  data      Json?
+  readAt    DateTime? @map("read_at")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  admin User @relation(fields: [adminId], references: [id], onDelete: Cascade)
+
+  @@map("admin_notifications")
+}
+
+model DisabledTemplate {
+  id        Int      @id @default(autoincrement())
+  layoutKey String   @unique @map("layout_key")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@map("disabled_templates")
+}
